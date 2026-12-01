@@ -2,7 +2,6 @@ package scuola;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
@@ -19,11 +18,12 @@ public class ClientThread extends Thread {
     PrintWriter out;
     File cartella = null;
     File file = null;
-    boolean spazio = true;
+    boolean stampa = true;
+    String errore, messaggio;
     String[][] TIPI = {
-    {"txt", "text/plain; charset=utf-8"},
-    {"md",  "text/markdown; charset=utf-8"},
-    {"csv", "text/csv; charset=utf-8"},
+            { "txt", "text/plain; charset=utf-8" },
+            { "md", "text/markdown; charset=utf-8" },
+            { "csv", "text/csv; charset=utf-8" },
     };
 
     public ClientThread(Socket s) {
@@ -34,73 +34,74 @@ public class ClientThread extends Thread {
         try {
             out = new PrintWriter(new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true);
             in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-            //spiegazione ARRAYLIST: per evitare di andare a ritoccare i metodi per adeguarli alla nuova struttura di memoria
-            //ho preferito salvare tutti le estensioni disponibili in un array:
-            //in fondo se prima devo fare i controlli sulle estensioni è inutile vado a interrogare la matrice
             List<String> estensioni = new ArrayList<>();
 
-            //LETTURA INPUT
+            // LETTURA INPUT
             String richiesta = in.readLine();
             if (richiesta == null) {
+                stampa = false;
                 return;
             }
-            //CONTROLLO BASE INPUT: VUOTO
+            // CONTROLLO BASE INPUT: VUOTO
             if (richiesta.trim().isEmpty()) {
-                out.println("ERR SYNTAX");
+                errore = "400 Bad Request";
+                messaggio = "Input vuoto";
                 return;
             }
 
-            //CONTROLLO BASE INPUT: COMANDO + NUMERO PARTI
+            // CONTROLLO BASE INPUT: COMANDO + NUMERO PARTI
             String[] parti = richiesta.trim().split("\\s+");
 
             if (!parti[0].equals("LEGGI")) {
-                out.println("ERR UNKNOWNCMD");
+                errore = "501 Not Implemented";
+                messaggio = "Comando non implementato";
                 return;
             }
             if (parti.length != 2) {
-                out.println("ERR SYNTAX");
+                errore = "400 Bad Request";
+                messaggio = "Troppe parti";
                 return;
             }
 
-            //CONTROLLO NOME FILE 
+            // CONTROLLO NOME FILE
             String nomeFile = parti[1];
             if (nomeFile.contains("/") || nomeFile.contains("\\")
                     || nomeFile.contains("..")) {
-                out.println("ERR SYNTAX");
+                errore = "400 Bad Request";
+                messaggio = "Input non valido";
                 return;
             }
-
-            //CONTROLLO ESTENSIONE
+            
+            // CONTROLLO ESTENSIONE
             for (String tmp[] : TIPI) {
                 estensioni.add(tmp[0]);
             }
             String estensione = leggiEstensione(nomeFile, estensioni);
-            if(estensione.equals(".null")){
-                out.println("ERR SYNTAX");
+            if (estensione.equals(".null")) {
+                errore = "400 Bad Request";
+                messaggio = "Input con estensione non valido";
                 return;
             }
             if (estensione.equals(".notfound")) {
-                out.println("ERR NOTFOUND");
+                errore = "404 Not Found";
+                messaggio = "Il file '" + nomeFile + "' non esiste";
                 return;
             }
             System.out.println(nomeFile);
-
-            //STAMPA RISULTATO
-            byte[] dati = Files.readAllBytes(file.toPath());
-            String contenuto = new String(dati, StandardCharsets.UTF_8);
-            Object[] datiContenuto = {dati.length, contenuto};
-            letturaFile(estensione,datiContenuto);
-
+            // STAMPA RISULTATO
+            controlloFinaleFile(estensione);
+            stampa = false;
         } catch (IOException e) {
             e.printStackTrace();
         } finally {
-            if (spazio) {
-                out.println();
+            if (stampa) {
+                stampaErrori(errore, messaggio);
             }
             terminaConnessione();
         }
     }
-    //TROVARE FILE NELLA CARTELLA
+
+    // TROVARE FILE NELLA CARTELLA
     public boolean collegamentoCartella(String nomeFile) {
         cartella = new File("documenti");
         file = new File(cartella, nomeFile);
@@ -109,18 +110,15 @@ public class ClientThread extends Thread {
         boolean presente = file.isFile();
         return presente;
     }
-    //TROVARE ESTENSIONE FILE
-    //CORREZZIONE: nella tappa 2 non avevo notato che seppur funzionasse il ERR SYNTAX 
-    //per input come "LEGGI saluto.txt" non avevo considerato "LEGGI ciccio" --> "ERR SYNTAX"
-    //mentre l'errore corretto è "ERR NOTFOUND", pertanto ho dovuto modificare "leggiEstensione" 
-    //e "collegamentoCartella" per correggere.
+
+    // TROVARE ESTENSIONE FILE
     public String leggiEstensione(String nomeFile, List<String> estensioni) {
         for (String estensione : estensioni) {
-            String nomeFileCompleto = nomeFile + "." +estensione;                
+            String nomeFileCompleto = nomeFile + "." + estensione;
             if (collegamentoCartella(nomeFileCompleto)) {
                 return estensione;
             } else {
-                if(collegamentoCartella(nomeFile)){
+                if (collegamentoCartella(nomeFile)) {
                     return ".null";
                 }
                 continue;
@@ -128,34 +126,53 @@ public class ClientThread extends Thread {
         }
         return ".notfound";
     }
-    //LETTURA FINALE DEL FILE
-    public void letturaFile(String estensione, Object[] datiContenuto) {
-        try (BufferedReader lettoreFile = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            out.println("OK FILE");
-            out.println("Content-Type: "+convertiEstensione(estensione));
-            out.println("Content-Lenght: "+datiContenuto[0]);
-            out.println(); // Riga vuota
-            spazio = false;
 
-            out.print(datiContenuto[1]);
-            out.flush();
+    // LETTURA FINALE DEL FILE
+    public void stampaRisultato(String estensione, Object[] datiContenuto) {
+        out.println(datiContenuto[0]);
+        out.println("Content-Type: " + estensione);
+        out.println("Content-Lenght: " + datiContenuto[1]);
+        out.println(); // Riga vuota
+
+        out.print(datiContenuto[2]);
+        out.flush();
+
+    }
+
+    // CONTROLLO INTEGRITA FILE
+    public void controlloFinaleFile(String estensione) {
+        try {
+            byte[] dati = Files.readAllBytes(file.toPath());
+            String contenuto = new String(dati, StandardCharsets.UTF_8);
+            estensione = convertiEstensioneOutput(estensione);
+            Object[] datiContenuto = { "200 OK", dati.length, contenuto };
+            stampaRisultato(estensione, datiContenuto);
         } catch (IOException e) {
-            out.println("ERR READ");
+            stampaErrori("500 Internal Server Error", "Internal Server Error");
         }
     }
-    //CONVERSIONE STAMPA DELL'ESTENSIONE
-    public String convertiEstensione(String estensione){
+
+    public void stampaErrori(String errore, String messaggio) {
+        byte[] dati = messaggio.getBytes(StandardCharsets.UTF_8);
+        String contenuto = new String(dati, StandardCharsets.UTF_8);
+        String estensione = convertiEstensioneOutput("txt");
+        Object[] datiContenuto = { errore, dati.length, contenuto };
+        stampaRisultato(estensione, datiContenuto);
+    }
+
+    // CONVERSIONE STAMPA DELL'ESTENSIONE
+    public String convertiEstensioneOutput(String estensione) {
         for (String[] tmp : TIPI) {
-            if(estensione.equals(tmp[0])){
+            if (estensione.equals(tmp[0])) {
                 return tmp[1];
-            }else {
+            } else {
                 continue;
             }
         }
         return "ERR TYPE";
     }
-    //TERMINARE LA CONNESSIONE
+
+    // TERMINARE LA CONNESSIONE
     public void terminaConnessione() {
         try {
             s.close();
