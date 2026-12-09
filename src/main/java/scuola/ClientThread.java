@@ -19,7 +19,8 @@ public class ClientThread extends Thread {
     File cartella = null;
     File file = null;
     boolean stampa = true;
-    String errore, messaggio;
+    String errore, messaggio, versioneProtocollo;
+    int lenRichiesta = 3;
     String[][] TIPI = {
             { "txt", "text/plain; charset=utf-8" },
             { "md", "text/markdown; charset=utf-8" },
@@ -28,6 +29,7 @@ public class ClientThread extends Thread {
 
     public ClientThread(Socket s) {
         this.s = s;
+        versioneProtocollo = "ARCH/1.0";
     }
 
     public void run() {
@@ -57,15 +59,27 @@ public class ClientThread extends Thread {
                 messaggio = "Comando non implementato";
                 return;
             }
-            if (parti.length != 2) {
+            if (parti.length != lenRichiesta) {
                 errore = "400 Bad Request";
-                messaggio = "Troppe parti";
+                messaggio = "Numero di parametri errato";
+                return;
+            }
+            
+            // CONTROLLO VERSIONE
+            String versioneInput = parti[2];
+            if(!versioneInput.contains("ARCH/")){
+                errore = "400 Bad Request";
+                messaggio = "Versione sconosciuta";
+                return;
+            }else if(!versioneInput.equals("ARCH/1.0")){
+                errore = "505 Version Not Supported";
+                messaggio = "Versione del protocollo non supportata";
                 return;
             }
 
             // CONTROLLO NOME FILE
             String nomeFile = parti[1];
-            if (nomeFile.contains("/") || nomeFile.contains("\\")
+            if (!nomeFile.startsWith("/") || nomeFile.contains("\\")
                     || nomeFile.contains("..")) {
                 errore = "400 Bad Request";
                 messaggio = "Input non valido";
@@ -129,7 +143,7 @@ public class ClientThread extends Thread {
 
     // LETTURA FINALE DEL FILE
     public void stampaRisultato(String estensione, Object[] datiContenuto) {
-        out.println(datiContenuto[0]);
+        out.println(versioneProtocollo + " " + datiContenuto[0]);
         out.println("Content-Type: " + estensione);
         out.println("Content-Lenght: " + datiContenuto[1]);
         out.println(); // Riga vuota
