@@ -10,6 +10,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 public class ClientThread extends Thread {
@@ -39,20 +40,33 @@ public class ClientThread extends Thread {
             List<String> estensioni = new ArrayList<>();
 
             // LETTURA INPUT
-            String richiesta = in.readLine();
-            if (richiesta == null) {
-                stampa = false;
-                return;
+            HashMap<String, String> intestazioni = new HashMap<>();
+            while (true) {
+                String tmp = in.readLine();
+                if(tmp.equals("")){
+                    break;
+                }
+                if(tmp.equals(null)) {
+                    stampa = false;
+                    return;
+                }
+                if(intestazioni.isEmpty()){
+                    intestazioni.put("GET", tmp);
+                }else{
+                    String[] partiIntestazione = tmp.trim().split("\\s+");
+                    intestazioni.put(partiIntestazione[0], partiIntestazione[1]);
+                }
             }
+
             // CONTROLLO BASE INPUT: VUOTO
-            if (richiesta.trim().isEmpty()) {
+            if (intestazioni.get("GET").trim().isEmpty()) {
                 errore = "400 Bad Request";
                 messaggio = "Input vuoto";
                 return;
             }
 
             // CONTROLLO BASE INPUT: COMANDO + NUMERO PARTI
-            String[] parti = richiesta.trim().split("\\s+");
+            String[] parti = intestazioni.get("GET").trim().split("\\s+");
 
             if (!parti[0].equals("LEGGI")) {
                 errore = "501 Not Implemented";
